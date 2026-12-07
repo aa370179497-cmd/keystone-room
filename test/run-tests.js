@@ -91,18 +91,20 @@ async function testB() {
   report('B 错误 UUID 拒绝', received.length === 0, `收到 ${received.length} 字节（应为 0）`);
 }
 
+let firstSubText = '';
 async function testC() {
   const { status, body } = await httpGet(`${BASE}/${TEST_UUID}/sub`);
   const decoded = Buffer.from(body.trim(), 'base64').toString('utf8');
+  firstSubText = decoded;
   const lines = decoded.split('\n').filter(Boolean);
   const ok = status === 200
     && decoded.includes('vless://')
     && decoded.includes(TEST_UUID)
     && decoded.includes('KR-Native')
-    && decoded.includes('KR-CF-01')
+    && decoded.includes('KR-RND-01')
     && lines.length === 7;
-  report('C 订阅内容', ok, `HTTP ${status}，节点 ${lines.length} 条`);
-  if (lines[0]) console.log('     首条：' + lines[0].slice(0, 110) + '...');
+  report('C 订阅内容（随机优选）', ok, `HTTP ${status}，节点 ${lines.length} 条`);
+  if (lines[1]) console.log('     随机首条：' + lines[1].slice(0, 110) + '...');
 }
 
 async function testD() {
@@ -162,24 +164,47 @@ async function testE() {
   report('E UDP DNS 转发', ok, detail);
 }
 
+function startServer(extraEnv = {}) {
+  const child = spawn('node', [path.join(__dirname, '..', 'server.js')], {
+    env: { ...process.env, PORT: String(PORT), u: TEST_UUID, ...extraEnv },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  child.stderr.on('data', (d) => process.stderr.write('[server] ' + d));
+  return new Promise((resolve, reject) => {
+    const to = setTimeout(() => reject(new Error('服务启动超时')), 8000);
+    child.stdout.on('data', (d) => {
+      if (String(d).includes('listening')) { clearTimeout(to); resolve(child); }
+    });
+  });
+}
+
+async function testF() {
+  const { status, body } = await httpGet(`${BASE}/${TEST_UUID}/sub`);
+  const decoded = Buffer.from(body.trim(), 'base64').toString('utf8');
+  const lines = decoded.split('\n').filter(Boolean);
+  const ok = status === 200
+    && lines.length === 3
+    && decoded.includes('KR-TEST-A')
+    && decoded.includes('@1.2.3.4:443')
+    && decoded.includes('KR-TEST-B')
+    && decoded.includes('@5.6.7.8:8443');
+  report('F yx 自定义优选', ok, `节点 ${lines.length} 条`);
+}
+
+async function testG() {
+  const { status, body } = await httpGet(`${BASE}/${TEST_UUID}/sub`);
+  const decoded = Buffer.from(body.trim(), 'base64').toString('utf8');
+  const addrs = (s) => s.split('\n').filter(Boolean).slice(1).map((l) => l.split('@')[1].split(':')[0]).sort().join(',');
+  const ok = status === 200 && decoded.includes('KR-RND-01') && addrs(decoded) !== addrs(firstSubText);
+  report('G 重启换一批随机优选', ok, ok ? '与首次启动不同' : '与首次启动相同（异常）');
+}
+
 async function main() {
   // 本地回显服务器（TCP 测试靶子）
   const echo = net.createServer((s) => s.pipe(s));
   await new Promise((r) => echo.listen(ECHO_PORT, '127.0.0.1', r));
 
-  // 起被测服务
-  const child = spawn('node', [path.join(__dirname, '..', 'server.js')], {
-    env: { ...process.env, PORT: String(PORT), u: TEST_UUID },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  child.stderr.on('data', (d) => process.stderr.write('[server] ' + d));
-  await new Promise((resolve, reject) => {
-    const to = setTimeout(() => reject(new Error('服务启动超时')), 8000);
-    child.stdout.on('data', (d) => {
-      if (String(d).includes('listening')) { clearTimeout(to); resolve(); }
-    });
-  });
-
+  let child = await startServer();
   try {
     await testA();
     await testB();
@@ -188,9 +213,21 @@ async function main() {
     await testE();
   } finally {
     child.kill();
-    echo.close();
+    await new Promise((r) => setTimeout(r, 300));
   }
 
+  // F：带 yx 重启，订阅应只出自填优选
+  child = await startServer({ yx: '1.2.3.4#TEST-A,5.6.7.8:8443#TEST-B' });
+  try { await testF(); } finally {
+    child.kill();
+    await new Promise((r) => setTimeout(r, 300));
+  }
+
+  // G：不带 yx 再重启，随机优选应与首次不同
+  child = await startServer();
+  try { await testG(); } finally { child.kill(); }
+
+  echo.close();
   const failed = results.filter((r) => !r.ok);
   console.log(`\n共 ${results.length} 项，通过 ${results.length - failed.length}，失败 ${failed.length}`);
   process.exit(failed.length ? 1 : 0);

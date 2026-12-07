@@ -21,13 +21,39 @@ if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(UUID_
 }
 const UID_BYTES = Buffer.from(UUID_STR.replace(/-/g, ''), 'hex');
 
-// ---------- 优选目录（自带快照，不依赖任何外部仓库） ----------
+// ---------- 优选目录 ----------
+// 优先级：环境变量 yx（自己实测的优选）> preferred-catalog.json（自己改的目录）> 启动时随机生成。
+// 出厂默认走随机：从 Cloudflare 的 anycast 大段里现抽 6 条，每次启动只抽一次、进程内固定，
+// 重启再换一批 —— 避免所有部署共用一份写死的门牌（一样的指纹、一样的拥堵）。
+// 想要稳定且贴合自己线路的优选，请设 yx 或改目录文件，那才是正道。
 
+const CF_POOLS = [
+  () => `104.${16 + rnd(8)}.${rnd(256)}.${1 + rnd(254)}`, // 104.16.0.0/13
+  () => `172.${64 + rnd(8)}.${rnd(256)}.${1 + rnd(254)}`, // 172.64.0.0/13
+  () => `162.159.${rnd(256)}.${1 + rnd(254)}`, // 162.159.0.0/16
+  () => `188.114.${96 + rnd(16)}.${1 + rnd(254)}`, // 188.114.96.0/20
+];
+function rnd(n) { return Math.floor(Math.random() * n); }
+
+function randomCatalog() {
+  const seen = new Set();
+  const out = [];
+  while (out.length < 6) {
+    const address = CF_POOLS[rnd(CF_POOLS.length)]();
+    if (seen.has(address)) continue;
+    seen.add(address);
+    out.push({ address, port: 443, name: `RND-${String(out.length + 1).padStart(2, '0')}` });
+  }
+  return out;
+}
+
+let catalogCache = null;
 function loadCatalog() {
+  if (catalogCache) return catalogCache;
   // 环境变量 yx 优先：逗号分隔 addr[:port][#name]，设了就替代目录
   const yx = (process.env.yx || '').trim();
   if (yx) {
-    return yx.split(',').map((s) => s.trim()).filter(Boolean).map((item, i) => {
+    catalogCache = yx.split(',').map((s) => s.trim()).filter(Boolean).map((item, i) => {
       const [addrPart, name] = item.split('#');
       const m = addrPart.match(/^(.+):(\d+)$/);
       return {
@@ -36,17 +62,20 @@ function loadCatalog() {
         name: name || `YX-${String(i + 1).padStart(2, '0')}`,
       };
     });
+    return catalogCache;
   }
   try {
     const raw = fs.readFileSync(path.join(__dirname, 'preferred-catalog.json'), 'utf8');
     const list = JSON.parse(raw);
     if (Array.isArray(list)) {
-      return list
+      const entries = list
         .filter((e) => e && e.address)
         .map((e) => ({ address: e.address, port: e.port || 443, name: e.name || e.address }));
+      if (entries.length) { catalogCache = entries; return catalogCache; }
     }
-  } catch (_) { /* 目录读不到就只出原生节点 */ }
-  return [];
+  } catch (_) { /* 目录读不到或为空：走随机生成 */ }
+  catalogCache = randomCatalog();
+  return catalogCache;
 }
 
 // ---------- HTTP 层 ----------

@@ -24,3 +24,14 @@
 
 - `server.js` 299 行，单依赖 `ws`；未引入任何探针/监控组件，文件名不做伪装。
 - 根路径占位页、订阅页、404 行为均随 C 项测试一并经过（订阅页路径 `/<uuid>` 与 `/<uuid>/sub` 分开响应）。
+
+## v1.1.0（2026-12-08）优选改随机 + Enzonic 实测补记
+
+改动：优选三层优先级 `yx` > `preferred-catalog.json`（出厂为空数组）> 启动随机生成（Cloudflare anycast 四大段现抽 6 条，进程内固定、重启换一批）；README 补 Enzonic 变量名大写坑（用 `UUID`）。
+
+本地验收（npm test，7 项过 6）：
+- A TCP 回显 PASS；B 错误 UUID 拒绝 PASS；C 订阅（随机优选 7 条、KR-RND-*）PASS；D Early Data PASS
+- F yx 自定义优选 PASS（只出自填 3 条、端口正确）；G 重启换一批 PASS（与首次启动不同）
+- E UDP DNS 本地仍 FAIL —— 同 v1.0.0 定性：本沙箱 UDP 发送全封（EPERM），非代码问题
+
+**v1.0.0 欠的真网络 E 项已于 2026-12-08 在 Enzonic 线上补测通过**：经已部署节点（keystone-room.enzonic.dev）向 8.8.8.8:53 发真实 DNS 查询，收到应答（ANCOUNT=2，rcode=0）；同场 TCP 经隧道取到 1.1.1.1 的真实 HTTP 响应。至此全部验收项闭环。
