@@ -1,0 +1,47 @@
+# keystone-room
+
+为 PaaS 容器平台（Enzonic Deploy 这类「房间」）优化的极简 VLESS 节点：单文件 `server.js`、单依赖 `ws`、单进程。协议逻辑移植自自家 cf-keystone 的 Worker 版（VLESS 头解析与 UUID 校验同一套路），针对房间环境做了直通优化：两端 `TCP_NODELAY`、原始管道转发、不加缓冲 —— 延迟优先，没花样。
+
+## 它能干什么
+
+- VLESS + WebSocket（含 `ed=2048` early data：首包走 `sec-websocket-protocol` 头）
+- TCP 直通；UDP 只转发 53 端口（DNS），其余 UDP 直接丢弃
+- 自带订阅下发：`/<uuid>` 是订阅说明页，`/<uuid>/sub` 是 base64 订阅
+- 订阅节点 = 原生域名节点 + `preferred-catalog.json` 里的优选条目（自带快照，不依赖任何外部仓库）；节点名统一前缀 `KR-`
+- 根路径 `/` 是一个普通的小网页占位，看不出任何代理痕迹
+
+## 部署到 Enzonic Deploy
+
+1. 把本项目打成 zip（`server.js`、`package.json`、`preferred-catalog.json` 三件套，`test/` 和本文件可带可不带）。
+2. Enzonic 控制台 New project → Upload，上传 zip；平台会识别为 Node.js Server，启动命令 `node server.js`。
+3. 环境变量加一个：`u` = 你的 UUID（自己生成，别用示例值）。
+4. 起项目名，部署。部署后若新版本没生效：Deployments 里对目标版本点 **Promote to production**。
+5. 订阅地址：`https://<项目域名>/<UUID>/sub`（导入小火箭时选 443/TLS 的那批节点即可）。
+
+## 环境变量
+
+| 变量 | 必填 | 说明 |
+|---|---|---|
+| `u`（或 `UUID`） | 是 | 节点 UUID |
+| `PORT` | 否 | 平台注入，本地默认 3000 |
+| `WS_PATH` | 否 | WebSocket 路径，默认 `/` |
+| `SUB_HOST` | 否 | 订阅里写的域名，默认取请求 Host |
+| `yx` | 否 | 手填优选，逗号分隔 `地址[:端口][#名字]`；设了就替代 `preferred-catalog.json` |
+
+## 优选目录
+
+`preferred-catalog.json` 是几条公共 Cloudflare anycast 地址（CF-01…CF-06），只是可替换的默认占位；想换成自己的优选，改这个文件或设 `yx` 即可。
+
+## 已知限制
+
+- 平台只有 HTTPS 一扇门：只能跑 WS 家族协议，Hy2 / Reality 这类裸 UDP/TCP 协议进不来——不是代码问题，是房间没那扇门。
+- Enzonic 免费档闲置约 15 分钟会休眠，下一个请求才唤醒，冷启动第一下慢是平台特性。
+- UDP 只通 DNS（53 端口），游戏/语音类 UDP 不转发。
+- 免费档每月 150GB 流量（平台口径），定位备用/练习，不当地基。
+
+## 本地测试
+
+```bash
+npm install
+npm test   # 起真服务逐项验：TCP 隧道 / 错误 UUID / 订阅 / early data / UDP DNS
+```
