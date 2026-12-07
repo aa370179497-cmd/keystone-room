@@ -188,7 +188,7 @@ async function testF() {
     && decoded.includes('@1.2.3.4:443')
     && decoded.includes('KR-TEST-B')
     && decoded.includes('@5.6.7.8:8443');
-  report('F yx 自定义优选', ok, `节点 ${lines.length} 条`);
+  report('F YX/yx 自定义优选', ok, `节点 ${lines.length} 条`);
 }
 
 async function testG() {
@@ -217,7 +217,7 @@ async function main() {
   }
 
   // F：带 yx 重启，订阅应只出自填优选
-  child = await startServer({ yx: '1.2.3.4#TEST-A,5.6.7.8:8443#TEST-B' });
+  child = await startServer({ YX: '1.2.3.4#TEST-A,5.6.7.8:8443#TEST-B' }); // 用大写 YX 验 Enzonic 这类强制大写的平台
   try { await testF(); } finally {
     child.kill();
     await new Promise((r) => setTimeout(r, 300));

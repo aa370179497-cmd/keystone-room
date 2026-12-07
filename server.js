@@ -51,7 +51,7 @@ let catalogCache = null;
 function loadCatalog() {
   if (catalogCache) return catalogCache;
   // 环境变量 yx 优先：逗号分隔 addr[:port][#name]，设了就替代目录
-  const yx = (process.env.yx || '').trim();
+  const yx = (process.env.yx || process.env.YX || '').trim(); // 有的平台（如 Enzonic）强制变量名大写，大小写都认
   if (yx) {
     catalogCache = yx.split(',').map((s) => s.trim()).filter(Boolean).map((item, i) => {
       const [addrPart, name] = item.split('#');
