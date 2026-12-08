@@ -26,6 +26,7 @@ const UID_BYTES = Buffer.from(UUID_STR.replace(/-/g, ''), 'hex');
 // 出厂默认走随机：从 Cloudflare 的 anycast 大段里现抽 6 条，每次启动只抽一次、进程内固定，
 // 重启再换一批 —— 避免所有部署共用一份写死的门牌（一样的指纹、一样的拥堵）。
 // 想要稳定且贴合自己线路的优选，请设 yx 或改目录文件，那才是正道。
+// 把 yx 设成 off（或 none）= 明确关掉优选：订阅只出 Native 一条。
 
 const CF_POOLS = [
   () => `104.${16 + rnd(8)}.${rnd(256)}.${1 + rnd(254)}`, // 104.16.0.0/13
@@ -52,6 +53,7 @@ function loadCatalog() {
   if (catalogCache) return catalogCache;
   // 环境变量 yx 优先：逗号分隔 addr[:port][#name]，设了就替代目录
   const yx = (process.env.yx || process.env.YX || '').trim(); // 有的平台（如 Enzonic）强制变量名大写，大小写都认
+  if (/^(off|none)$/i.test(yx)) { catalogCache = []; return catalogCache; } // 明确关掉优选，只出 Native
   if (yx) {
     catalogCache = yx.split(',').map((s) => s.trim()).filter(Boolean).map((item, i) => {
       const [addrPart, name] = item.split('#');

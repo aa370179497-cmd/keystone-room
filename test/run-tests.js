@@ -191,6 +191,18 @@ async function testF() {
   report('F YX/yx 自定义优选', ok, `节点 ${lines.length} 条`);
 }
 
+async function testH() {
+  const { status, body } = await httpGet(`${BASE}/${TEST_UUID}/sub`);
+  const decoded = Buffer.from(body.trim(), 'base64').toString('utf8');
+  const lines = decoded.split('\n').filter(Boolean);
+  const ok = status === 200
+    && lines.length === 1
+    && decoded.includes('KR-Native')
+    && !decoded.includes('KR-RND')
+    && !decoded.includes('KR-YX');
+  report('H YX=off 只出 Native', ok, `节点 ${lines.length} 条`);
+}
+
 async function testG() {
   const { status, body } = await httpGet(`${BASE}/${TEST_UUID}/sub`);
   const decoded = Buffer.from(body.trim(), 'base64').toString('utf8');
@@ -225,7 +237,14 @@ async function main() {
 
   // G：不带 yx 再重启，随机优选应与首次不同
   child = await startServer();
-  try { await testG(); } finally { child.kill(); }
+  try { await testG(); } finally {
+    child.kill();
+    await new Promise((r) => setTimeout(r, 300));
+  }
+
+  // H：YX=off 重启，订阅应只剩 Native 一条
+  child = await startServer({ YX: 'off' });
+  try { await testH(); } finally { child.kill(); }
 
   echo.close();
   const failed = results.filter((r) => !r.ok);
